@@ -10,11 +10,17 @@ A first-person 3D take on the classic dig-and-dodge platformer. Collect every go
 |---|---|
 | W A S D / arrows | Move |
 | Mouse | Look (click to capture the pointer) |
-| Click / E | Dig the brick one step ahead, at your feet |
+| Click / E | Dig down: the brick one step ahead, below your feet |
+| Right-click / Q | Tunnel: dig out the brick straight ahead of you |
+| F / middle-click | Ramp: carve the brick ahead into a slope you can walk up, e.g. to climb out of a hole |
 | Space | Climb up a ladder |
 | Shift / C | Climb down / let go of a rope |
 | R | Restart the round (costs a life) |
 | Esc | Pause |
+
+## Digging
+
+Dug bricks grow back after about 5 seconds. If you're inside a hole or tunnel when it refills, you're buried. On a ramp you're pushed out on top if you're at least halfway up, and buried if you're lower. Guards that walk over a hole, tunnel or ramp fall in and get trapped.
 
 ## Guard rules
 
@@ -44,6 +50,7 @@ Levels live in the `LEVELS` array in `index.html`. Each one has a `storeys` list
 |---|---|---|
 | `#` | brick (diggable) | |
 | `@` | stone | stone pillar |
+| `#` | | brick wall, 2 high (you can tunnel through it) |
 | `.` | gap | empty |
 | `~` | false brick (you fall through) | |
 | `P` | | player start |

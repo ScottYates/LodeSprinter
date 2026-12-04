@@ -45,6 +45,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#07050d;font-family:'C
 #floors span{flex:1;text-align:center;color:#ffffff40;padding:2px 0;border-radius:4px}
 #floors span.on{color:#07050d;background:var(--gold)}
 #cross{left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:#fff;opacity:.75;box-shadow:0 0 4px #000}
+#hint{left:0;right:0;top:calc(50% + 26px);text-align:center;font-size:11px;letter-spacing:1px;color:#f3ead6bb}
+#hint b{color:var(--gold);font-weight:700}
 #msg{left:0;right:0;top:26%;text-align:center;font-family:Bungee;font-size:26px;line-height:38px;color:var(--gold);text-shadow:0 0 18px #ff9a3a88,0 3px 0 #000;opacity:0;transition:opacity .3s;padding:0 20px}
 #msg small{display:block;font-family:'Chakra Petch';font-size:15px;letter-spacing:2px;color:var(--ink);text-shadow:0 2px 6px #000}
 #help{left:18px;bottom:16px;font-size:11px;color:#f3ead666;letter-spacing:1px;line-height:17px}
@@ -74,8 +76,9 @@ kbd{font-family:'Chakra Petch';font-weight:700;font-size:11px;padding:2px 6px;bo
 <div class="hud" id="goldbar"><div class="ingot"></div><div class="n"><b id="hg">0</b><span>/ <i id="ht">0</i></span></div><div class="bar"><div id="gfill"></div></div></div>
 <div class="hud" id="mapwrap"><canvas id="map" width="330" height="330"></canvas><div id="floors"><span>F1</span><span>F2</span><span>F3</span></div></div>
 <div class="hud" id="cross"></div>
+<div class="hud" id="hint"></div>
 <div class="hud" id="msg"></div>
-<div class="hud" id="help">WASD move · mouse look · click/E dig · Space climb · Shift/C down · R restart · Esc pause</div>
+<div class="hud" id="help">WASD move · mouse look · click/E dig down · right-click/Q tunnel · F ramp · Space climb · Shift/C down · R restart · Esc pause</div>
 <div id="overlay"><div id="panel"></div></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -94,7 +97,7 @@ kbd{font-family:'Chakra Petch';font-weight:700;font-size:11px;padding:2px 6px;bo
 // Each level: slabs[s] is the floor under storey s (slabs[0] is always solid brick ground).
 // Slabs:   '#' brick (diggable)  '@' stone  '.' gap  '~' false brick (looks solid, you fall through)
 // Storeys: 'P' player  'G' guard  '$' gold  'H' ladder  '-' rope  '%' rope+gold
-//          '@' stone pillar  'S' hidden escape ladder (top storey; appears when all gold is taken)
+//          '@' stone pillar  '#' brick wall (tunnel through it)  'S' hidden escape ladder (top storey; appears when all gold is taken)
 const THEMES = {
   cellar:  { brick: [1, 1, 1],        stone: [1, 1, 1],        fog: 0x120c1e, torch: 0xff8a3a, flame: [1.8, 1.0, 0.45], hemi: 0x7a6cc8 },
   well:    { brick: [0.72, 0.95, 0.7], stone: [0.85, 1.05, 0.9], fog: 0x08140f, torch: 0x9dff7a, flame: [0.9, 1.9, 0.6], hemi: 0x6cc8a0 },
@@ -135,9 +138,9 @@ const LEVELS = [
 ]],
   storeys: [[
   'P.....@......',
-  '......@...$..',
+  '......#...$..',
   '..$...@......',
-  '......@..G...',
+  '......#..G...',
   '.@@@..@......',
   '.............',
   'H......@@@..H',
@@ -281,15 +284,15 @@ const LEVELS = [
 ]],
   storeys: [[
   'P..............G$',
-  '@@@@.@@@@@@@.@@@@',
+  '@@@@.@@##@@@.@@@@',
   '$.......G.......H',
-  '@@@@@@.@@@@@.@@@@',
+  '@@#@@@.@@@@@.@#@@',
   '........$........',
-  '@.@@@@@@@@@@@@@.@',
+  '@.@@@@##@@@@@@@.@',
   '....G.....H.....$',
-  '@@@@@@.@@@@@@@@@@',
+  '@@@@@@.@@@@#@@@@@',
   '$...............$',
-  '@@@@@@@@@@.@@@@@@',
+  '@@@#@@@@@@.@@@@@@',
   'H.....G..........',
 ], [
   '.$.....@.......$.',
@@ -416,7 +419,7 @@ const LEVELS = [
   '.....$...$...',
   '@@.........@@',
   '.......G.....',
-  'H...@@@@@...H',
+  'H...@@#@@...H',
   '....@.$.@....',
   '....@...@....',
   '.$.......G...',
@@ -877,6 +880,7 @@ function parseLevel() {
       const ch = L.storeys[s][r][c], x = c + 1, z = r + 1;
       switch (ch) {
         case '@': grid[I(x, fy, z)] = STONE; grid[I(x, fy + 1, z)] = STONE; break;
+        case '#': grid[I(x, fy, z)] = BRICK; grid[I(x, fy + 1, z)] = BRICK; break;
         case 'H': grid[I(x, fy, z)] = LADDER; grid[I(x, fy + 1, z)] = LADDER; if (s < NS - 1) grid[I(x, fy + 2, z)] = LADDER; break;
         case '-': grid[I(x, fy, z)] = ROPE; break;
         case '%': grid[I(x, fy, z)] = ROPE; info.golds.push([x, fy, z]); break;
@@ -1026,7 +1030,9 @@ window.addEventListener('keydown', e => {
   keys[e.code] = true;
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (state === 'play') {
-    if (e.code === 'KeyE' || e.code === 'KeyF') tryDig();
+    if (e.code === 'KeyE') tryDig('down');
+    if (e.code === 'KeyQ') tryDig('side');
+    if (e.code === 'KeyF') tryDig('ramp');
     if (e.code === 'KeyR') die('RESTARTING');
     if (e.code === 'Escape' && !locked) pause();
   }
@@ -1036,7 +1042,9 @@ window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; }
 function look(dx, dy) { P.yaw -= dx * 0.0023; P.pitch = Math.max(-1.45, Math.min(1.45, P.pitch - dy * 0.0023)); }
 canvas.addEventListener('mousedown', e => {
   if (state !== 'play') return;
-  if (locked) { if (e.button === 0) tryDig(); return; }
+  if (e.button === 2) { tryDig('side'); return; }
+  if (e.button === 1) { e.preventDefault(); tryDig('ramp'); return; }
+  if (locked) { if (e.button === 0) tryDig('down'); return; }
   dragging = true; dragMoved = 0; lastMX = e.clientX; lastMY = e.clientY;
 });
 window.addEventListener('mousemove', e => {
@@ -1044,7 +1052,9 @@ window.addEventListener('mousemove', e => {
   if (locked) look(e.movementX || 0, e.movementY || 0);
   else if (dragging) { const dx = e.clientX - lastMX, dy = e.clientY - lastMY; lastMX = e.clientX; lastMY = e.clientY; dragMoved += Math.abs(dx) + Math.abs(dy); look(dx, dy); }
 });
-window.addEventListener('mouseup', () => { if (dragging && dragMoved < 5 && state === 'play') tryDig(); dragging = false; });
+window.addEventListener('mouseup', () => { if (dragging && dragMoved < 5 && state === 'play') tryDig('down'); dragging = false; });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('auxclick', e => e.preventDefault());
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
   if (locked) usedLock = true; else if (state === 'play' && usedLock) pause();
@@ -1101,7 +1111,9 @@ const INFO = `<div class="cols">
   <div class="card"><h3>CONTROLS</h3><table>
     <tr><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td><td>Move</td></tr>
     <tr><td><kbd>Mouse</kbd></td><td>Look</td></tr>
-    <tr><td><kbd>Click</kbd> / <kbd>E</kbd></td><td>Dig the brick one step ahead, at your feet</td></tr>
+    <tr><td><kbd>Click</kbd> / <kbd>E</kbd></td><td>Dig down: the brick one step ahead, below your feet</td></tr>
+    <tr><td><kbd>Right-click</kbd> / <kbd>Q</kbd></td><td>Tunnel: dig out the brick straight ahead</td></tr>
+    <tr><td><kbd>F</kbd> / <kbd>Middle-click</kbd></td><td>Ramp: carve the brick ahead into a slope you can walk up (climb out of holes)</td></tr>
     <tr><td><kbd>Space</kbd></td><td>Climb up a ladder</td></tr>
     <tr><td><kbd>Shift</kbd> / <kbd>C</kbd></td><td>Climb down / let go of a rope</td></tr>
     <tr><td><kbd>R</kbd></td><td>Restart level (costs a life)</td></tr></table></div>
@@ -1141,27 +1153,64 @@ overlay.addEventListener('click', e => {
 });
 
 // ============================================================ DIGGING
-function digTarget() {
-  if (P.falling) return null;
-  const cx = Math.floor(P.x), cz = Math.floor(P.z), cy = Math.floor(P.y + 1e-3);
+function facingDir() {
   const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw);
-  let dx = 0, dz = 0;
-  if (Math.abs(fx) > Math.abs(fz)) dx = Math.sign(fx); else dz = Math.sign(fz);
-  const tx = cx + dx, tz = cz + dz, ty = cy - 1;
-  if (cellT(tx, ty, tz) !== BRICK || holes.has(I(tx, ty, tz))) return null;
-  const above = cellT(tx, cy, tz);
-  if (above !== EMPTY && above !== HIDDEN) return null;
-  if (goldAt(tx, cy, tz)) return null;
-  if (guards.some(g => g.state !== 'dead' && Math.floor(g.p.x) === tx && Math.floor(g.p.z) === tz && Math.abs(g.p.y - cy) < 0.9)) return null;
-  return { x: tx, y: ty, z: tz };
+  return Math.abs(fx) > Math.abs(fz) ? [Math.sign(fx), 0] : [0, Math.sign(fz)];
 }
-function tryDig() {
+const guardIn = (x, y, z) => guards.some(g => g.state !== 'dead' && Math.floor(g.p.x) === x && Math.floor(g.p.z) === z && Math.abs(g.p.y - y) < 0.9);
+// kind: 'down' = brick one step ahead, below your feet; 'side' = brick straight ahead at your feet (tunnel);
+//       'ramp' = brick straight ahead at your feet carved into a slope up to the next level
+function digTarget(kind = 'down') {
+  if (P.falling || rampTop(P.x, P.y, P.z) !== null) return null;
+  const cx = Math.floor(P.x), cz = Math.floor(P.z), cy = Math.floor(P.y + 1e-3);
+  const [dx, dz] = facingDir();
+  const tx = cx + dx, tz = cz + dz;
+  if (kind === 'down') {
+    const ty = cy - 1;
+    if (cellT(tx, ty, tz) !== BRICK || holes.has(I(tx, ty, tz))) return null;
+    const above = cellT(tx, cy, tz);
+    if (above !== EMPTY && above !== HIDDEN) return null;
+    if (goldAt(tx, cy, tz) || guardIn(tx, cy, tz)) return null;
+    return { x: tx, y: ty, z: tz, dx, dz, kind };
+  }
+  if (Math.abs(P.y - cy) > 0.03) return null;                        // must be standing level
+  if (cellT(tx, cy, tz) !== BRICK || holes.has(I(tx, cy, tz)) || guardIn(tx, cy, tz)) return null;
+  if (kind === 'ramp') {
+    if (solid(tx, cy + 1, tz) || ladder(tx, cy + 1, tz)) return null;   // needs open space above to climb into
+    if (solid(cx, cy + 1, cz) && !ladder(cx, cy + 1, cz)) return null;
+  }
+  return { x: tx, y: cy, z: tz, dx, dz, kind };
+}
+// wedge for ramps: low edge at local -x, rising to full height at +x
+const rampGeo = (() => {
+  const A = [-.5, 0, -.5], B = [.5, 0, -.5], C = [.5, 0, .5], Dd = [-.5, 0, .5], E = [.5, 1, -.5], F = [.5, 1, .5];
+  const tris = [[A, B, C], [A, C, Dd], [A, Dd, F], [A, F, E], [B, E, F], [B, F, C], [A, E, B], [Dd, C, F]];
+  const pos = [], uv = [];
+  for (const t of tris) for (const v of t) { pos.push(...v); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  const n = g.attributes.normal;
+  for (let i = 0; i < pos.length / 3; i++) {
+    const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2], nx = Math.abs(n.getX(i)), ny = Math.abs(n.getY(i));
+    if (ny > 0.6) uv.push(z + .5, x + .5); else if (nx > 0.6) uv.push(z + .5, y); else uv.push(x + .5, y);
+  }
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  return g;
+})();
+function tryDig(kind = 'down') {
   if (state !== 'play' || P.digCool > 0) return;
   P.swing = 1;
-  const t = digTarget();
+  const t = digTarget(kind);
   if (!t) { P.digCool = 0.25; return; }
-  holes.set(I(t.x, t.y, t.z), { x: t.x, y: t.y, z: t.z, phase: 'dig', t: 0 });
-  P.digCool = 0.45; sfx.dig(); burstChips(t.x, t.y, t.z);
+  const h = { x: t.x, y: t.y, z: t.z, dx: t.dx, dz: t.dz, kind, phase: 'dig', t: 0, mesh: null };
+  if (kind === 'ramp') {
+    h.mesh = new THREE.Mesh(rampGeo, brickTop);
+    h.mesh.position.set(t.x + 0.5, t.y, t.z + 0.5); h.mesh.rotation.y = Math.atan2(-t.dz, t.dx);
+    levelGroup.add(h.mesh);
+  }
+  holes.set(I(t.x, t.y, t.z), h);
+  P.digCool = 0.45; sfx.dig(); burstChips(t.x, kind === 'down' ? t.y : t.y - 0.4, t.z);
 }
 function updateHoles(dt) {
   for (const [k, h] of holes) {
@@ -1173,13 +1222,17 @@ function updateHoles(dt) {
       if (h.t >= OPEN_T) { h.phase = 'close'; h.t = 0; }
     } else {
       setInst(brickIM, id, h.x, h.y, h.z, Math.min(1, h.t / CLOSE_T));
-      if (h.t >= CLOSE_T) { holes.delete(k); setInst(brickIM, id, h.x, h.y, h.z, 1); holeClosed(h.x, h.y, h.z); }
+      if (h.t >= CLOSE_T) { holes.delete(k); setInst(brickIM, id, h.x, h.y, h.z, 1); if (h.mesh) levelGroup.remove(h.mesh); holeClosed(h); }
     }
   }
 }
-function holeClosed(x, y, z) {
+function holeClosed(h) {
+  const { x, y, z } = h;
   for (const g of guards) if (g.state !== 'dead' && Math.floor(g.p.x) === x && Math.floor(g.p.z) === z && Math.floor(g.p.y + 0.01) === y) killGuard(g);
-  if (Math.floor(P.x) === x && Math.floor(P.z) === z && Math.floor(P.y + 0.01) === y) { die('BURIED IN BRICK'); return; }
+  if (Math.floor(P.x) === x && Math.floor(P.z) === z && Math.floor(P.y + 0.01) === y) {
+    if (h.kind === 'ramp' && P.y >= y + 0.45) { P.y = y + 1; P.falling = false; }   // high enough up the ramp: pushed out on top
+    else { die('BURIED IN BRICK'); return; }
+  }
   if (overlapsSolid(P.x, P.y, P.z)) { P.x = Math.floor(P.x) + 0.5; P.z = Math.floor(P.z) + 0.5; }
 }
 
@@ -1188,6 +1241,18 @@ function overlapsSolid(x, y, z) {
   const x0 = Math.floor(x - R), x1 = Math.floor(x + R), z0 = Math.floor(z - R), z1 = Math.floor(z + R), y0 = Math.floor(y + 0.02), y1 = Math.floor(y + PH - 0.02);
   for (let yy = y0; yy <= y1; yy++) for (let zz = z0; zz <= z1; zz++) for (let xx = x0; xx <= x1; xx++) if (solid(xx, yy, zz)) return true;
   return false;
+}
+function rampSurface(x, z, ry) {
+  const cx = Math.floor(x), cz = Math.floor(z);
+  if (ry < 0 || ry >= H) return null;
+  const h = holes.get(I(cx, ry, cz));
+  if (!h || h.kind !== 'ramp' || h.phase === 'dig') return null;
+  return ry + Math.max(0, Math.min(1, ((x - cx - 0.5) * h.dx + (z - cz - 0.5) * h.dz + 0.5) * 1.2));
+}
+function rampTop(x, y, z) {
+  const base = Math.floor(y + 1e-4);
+  for (const ry of [base, base - 1]) { const t = rampSurface(x, z, ry); if (t !== null && Math.abs(y - t) <= 0.4) return t; }
+  return null;
 }
 const supportUnder = (x, y, z) => solid(x, y - 1, z) || ladder(x, y - 1, z) || trappedAt(x, y - 1, z);
 function centerPlayer(dt) { const k = Math.min(1, dt * 12); P.x += (Math.floor(P.x) + 0.5 - P.x) * k; P.z += (Math.floor(P.z) + 0.5 - P.z) * k; }
@@ -1198,6 +1263,10 @@ function updatePlayer(dt) {
   if (P.falling) {
     const prev = P.y; let ny = prev - FALL * dt;
     centerPlayer(dt);
+    for (const ry of [Math.floor(prev), Math.floor(prev) - 1]) {
+      const t = rampSurface(P.x, P.z, ry);
+      if (t !== null && prev >= t - 1e-3 && ny <= t) { P.y = t; P.falling = false; sfx.step(); return; }
+    }
     for (let k = Math.ceil(prev - 1e-7) - 1; k >= Math.ceil(ny - 1e-7); k--) {
       if (supportUnder(cx, k, cz) || ladder(cx, k, cz) || rope(cx, k, cz)) { ny = k; P.falling = false; P.land = Math.min(0.18, (P.fallFrom - k) * 0.05); sfx.step(); break; }
     }
@@ -1209,11 +1278,18 @@ function updatePlayer(dt) {
     const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw), rx = Math.cos(P.yaw), rz = -Math.sin(P.yaw);
     let mx = fx * f + rx * s, mz = fz * f + rz * s; const l = Math.hypot(mx, mz);
     mx = mx / l * WALK * dt; mz = mz / l * WALK * dt;
-    if (!overlapsSolid(P.x + mx, P.y, P.z)) P.x += mx;
-    if (!overlapsSolid(P.x, P.y, P.z + mz)) P.z += mz;
+    const lift = rampTop(P.x, P.y, P.z) !== null ? 0.3 : 0;
+    if (!overlapsSolid(P.x + mx, P.y + lift, P.z)) P.x += mx;
+    if (!overlapsSolid(P.x, P.y + lift, P.z + mz)) P.z += mz;
     P.bob += dt * 9.5; stepAcc += dt; if (stepAcc > 0.33) { stepAcc = 0; sfx.step(); }
   }
   cx = Math.floor(P.x); cz = Math.floor(P.z);
+  const onRamp = rampTop(P.x, P.y, P.z);
+  if (onRamp !== null) { P.y = onRamp; if (exitOpen && P.y >= WIN_Y) win(); return; }
+  if (P.y - Math.floor(P.y) > 0.85) {
+    const up = Math.ceil(P.y);
+    if (supportUnder(cx, up, cz) && !overlapsSolid(P.x, up, P.z)) P.y = up;
+  }
   let cy = Math.floor(P.y + 1e-4);
   if (isUp() && ladder(cx, cy, cz)) {
     let ny = P.y + CLIMB * dt;
@@ -1441,6 +1517,9 @@ function updateFlow(dt) {
 // ============================================================ VISUALS
 const hiBox = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.02, 1.02, 1.02)), new THREE.LineBasicMaterial({ color: new THREE.Color(0.6, 2, 0.9), transparent: true, toneMapped: false }));
 scene.add(hiBox);
+const hiBox2 = new THREE.LineSegments(hiBox.geometry, new THREE.LineBasicMaterial({ color: 0xffb040, transparent: true, toneMapped: false }));
+scene.add(hiBox2);
+const hintEl = document.getElementById('hint');
 const fanCol = new THREE.Color();
 function updateFan(g) {
   const f = g.fan;
@@ -1495,9 +1574,13 @@ function updateVisuals(dt, now) {
     if (g.state === 'chase') alertLevel = Math.max(alertLevel, g.sees ? 1 : 0.5);
     else if (g.state === 'alert') alertLevel = Math.max(alertLevel, 0.4);
   }
-  const tgt = state === 'play' ? digTarget() : null;
+  const tgt = state === 'play' ? digTarget('down') : null, side = state === 'play' ? digTarget('side') : null, ramp = side && digTarget('ramp');
   hiBox.visible = !!tgt;
   if (tgt) { hiBox.position.set(tgt.x + 0.5, tgt.y + 0.5, tgt.z + 0.5); hiBox.material.opacity = 0.5 + Math.sin(now * 0.012) * 0.3; }
+  hiBox2.visible = !!side;
+  if (side) { hiBox2.position.set(side.x + 0.5, side.y + 0.5, side.z + 0.5); hiBox2.material.color.set(ramp ? 0x60e8ff : 0xffb040).multiplyScalar(1.8); hiBox2.material.opacity = 0.5 + Math.sin(now * 0.012) * 0.3; }
+  const hint = [tgt && '<b>CLICK/E</b> dig down', side && '<b>RIGHT-CLICK/Q</b> tunnel', ramp && '<b>F</b> ramp up'].filter(Boolean).join(' · ');
+  if (hint !== hintEl._last) { hintEl.innerHTML = hint; hintEl._last = hint; }
   if (beacon) beacon.material.opacity = 0.16 + Math.sin(now * 0.004) * 0.06;
   for (const t of torches) {
     const fl = 0.85 + Math.sin(now * 0.013 + t.ph) * 0.08 + Math.sin(now * 0.031 + t.ph * 2) * 0.06 + Math.random() * 0.05;
@@ -1543,6 +1626,7 @@ function drawMap(now) {
     const t = cellT(x, fy, z), b = cellT(x, fy - 1, z);
     let col;
     if (t === STONE) col = '#4a4660';
+    else if (t === BRICK) col = holeOpen(x, fy, z) ? '#2a1410' : '#a04428';
     else if (t === LADDER) col = '#8a5a2c';
     else if (b === BRICK) col = holeOpen(x, fy - 1, z) ? '#0a0604' : '#4a2016';
     else if (b === TRAP) col = '#4a2016';
