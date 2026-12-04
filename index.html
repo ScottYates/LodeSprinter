@@ -16,6 +16,15 @@ html,body{margin:0;height:100%;overflow:hidden;background:#07050d;font-family:'C
 #top .score{font-family:Bungee;font-size:30px;color:var(--ink);line-height:32px}
 #top .round{font-size:12px;letter-spacing:2px;color:var(--dim);margin-top:2px}
 #top .round b{color:var(--gold)}
+#top .lname{font-size:11px;letter-spacing:2px;color:var(--gold);opacity:.8;margin-top:2px}
+.levels{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:0 0 24px}
+.lvl{font-family:'Chakra Petch';cursor:pointer;min-width:132px;padding:10px 12px;border-radius:12px;border:1px solid #ffffff22;background:#ffffff0a;color:var(--ink);text-align:left}
+.lvl b{display:block;font-family:Bungee;font-weight:normal;font-size:13px;color:var(--gold);margin-bottom:2px}
+.lvl span{font-size:11px;color:var(--dim)}
+.lvl:hover{border-color:var(--gold);background:#ffc64a18}
+.lvl.cur{border-color:var(--gold);box-shadow:0 0 14px #ffc64a44}
+.lvl.locked{opacity:.35;cursor:not-allowed}
+.lvl.locked:hover{border-color:#ffffff22;background:#ffffff0a}
 #lives{top:92px;left:18px;display:flex;gap:6px}
 #lives i{width:14px;height:14px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#ffd98a,#e8892b 60%,#7a3410);box-shadow:0 0 8px #ff9a3a88}
 #lives i.lost{background:#ffffff1a;box-shadow:none}
@@ -59,7 +68,7 @@ kbd{font-family:'Chakra Petch';font-weight:700;font-size:11px;padding:2px 6px;bo
 </head>
 <body>
 <canvas id="c"></canvas>
-<div class="hud" id="top"><div class="lbl">SCORE</div><div class="score" id="hs">0</div><div class="round">ROUND <b id="hr">1</b></div></div>
+<div class="hud" id="top"><div class="lbl">SCORE</div><div class="score" id="hs">0</div><div class="round">LEVEL <b id="hr">1</b></div><div class="lname" id="hn"></div></div>
 <div class="hud" id="lives"></div>
 <div class="hud" id="stealth">UNSEEN</div>
 <div class="hud" id="goldbar"><div class="ingot"></div><div class="n"><b id="hg">0</b><span>/ <i id="ht">0</i></span></div><div class="bar"><div id="gfill"></div></div></div>
@@ -80,12 +89,22 @@ kbd{font-family:'Chakra Petch';font-weight:700;font-size:11px;padding:2px 6px;bo
 (() => {
 'use strict';
 
-// ============================================================ LEVEL
-// Three storeys, each 2 cells tall, standing on a 1-cell slab.
-// Slabs: '#' brick (diggable)  '@' stone  '.' gap
+// ============================================================ LEVELS
+// LEVELS-BEGIN
+// Each level: slabs[s] is the floor under storey s (slabs[0] is always solid brick ground).
+// Slabs:   '#' brick (diggable)  '@' stone  '.' gap  '~' false brick (looks solid, you fall through)
 // Storeys: 'P' player  'G' guard  '$' gold  'H' ladder  '-' rope  '%' rope+gold
-//          '@' stone pillar  'S' hidden escape ladder (appears when all gold is taken)
-const SLABS = [null, [
+//          '@' stone pillar  'S' hidden escape ladder (top storey; appears when all gold is taken)
+const THEMES = {
+  cellar:  { brick: [1, 1, 1],        stone: [1, 1, 1],        fog: 0x120c1e, torch: 0xff8a3a, flame: [1.8, 1.0, 0.45], hemi: 0x7a6cc8 },
+  well:    { brick: [0.72, 0.95, 0.7], stone: [0.85, 1.05, 0.9], fog: 0x08140f, torch: 0x9dff7a, flame: [0.9, 1.9, 0.6], hemi: 0x6cc8a0 },
+  sand:    { brick: [1.35, 1.1, 0.7],  stone: [1.25, 1.1, 0.85], fog: 0x1c1208, torch: 0xffb040, flame: [2.0, 1.2, 0.4], hemi: 0xc8a06c },
+  frost:   { brick: [0.7, 0.88, 1.35], stone: [0.85, 0.95, 1.25], fog: 0x081222, torch: 0x6ad0ff, flame: [0.6, 1.4, 2.2], hemi: 0x6c9ad8 },
+  crimson: { brick: [1.2, 0.62, 0.68], stone: [1.05, 0.8, 0.85], fog: 0x1a0609, torch: 0xff4030, flame: [2.2, 0.6, 0.35], hemi: 0xc86c7a },
+};
+const LEVELS = [
+{ name: 'THE CELLAR', tag: 'Learn the ropes. Dig traps, dodge the light.', theme: 'cellar',
+  slabs: [null, [
   '#############',
   '#############',
   '#####...#####',
@@ -113,8 +132,8 @@ const SLABS = [null, [
   '####.....####',
   '#############',
   '#############',
-]];
-const STOREYS = [[
+]],
+  storeys: [[
   'P.....@......',
   '......@...$..',
   '..$...@......',
@@ -156,15 +175,292 @@ const STOREYS = [[
   '...-------...',
   '.............',
   '............$',
-]];
+]] },
+
+{ name: 'THE WELL', tag: 'Four floors around an open shaft. Ropes cross the void.', theme: 'well',
+  slabs: [null, [
+  '###########',
+  '###########',
+  '###########',
+  '###########',
+  '####...####',
+  '####...####',
+  '####...####',
+  '###########',
+  '###########',
+  '###########',
+  '###########',
+], [
+  '###########',
+  '###########',
+  '###########',
+  '###.....###',
+  '###.....###',
+  '###.....###',
+  '###.....###',
+  '###.....###',
+  '###########',
+  '###########',
+  '###########',
+], [
+  '###########',
+  '###########',
+  '###########',
+  '###########',
+  '####...####',
+  '####...####',
+  '####...####',
+  '###########',
+  '###########',
+  '###########',
+  '###########',
+]],
+  storeys: [[
+  'P.........$',
+  '.@@.....@@.',
+  '.@.......@.',
+  '...........',
+  '....$.$....',
+  '...........',
+  '....$.$....',
+  '........G..',
+  '.@.......@.',
+  '.@@.....@@.',
+  'H.........H',
+], [
+  'H.........$',
+  '...........',
+  '..@.....@..',
+  '.....-.....',
+  '.....-.....',
+  '...--%--...',
+  '.....-.....',
+  '.....-.....',
+  '..@.....@..',
+  '........G..',
+  '...........',
+], [
+  '...........',
+  '.$.......G.',
+  '...........',
+  '...%---%...',
+  '...-...-...',
+  '...-...-...',
+  '...-...-...',
+  '...%---%...',
+  '...........',
+  '.G.......$.',
+  '..........H',
+], [
+  '$.........S',
+  '...........',
+  '..@.....@..',
+  '...........',
+  '....-%-....',
+  '....-.-....',
+  '....---....',
+  '...........',
+  '..@.....@..',
+  '.....G.....',
+  '$.........$',
+]] },
+
+{ name: 'CROSSFIRE HALLS', tag: 'Long corridors, sharp eyes. Some floors are not what they seem.', theme: 'sand',
+  slabs: [null, [
+  '#################',
+  '#################',
+  '#####~~~~~#######',
+  '#################',
+  '#################',
+  '##.....##########',
+  '#################',
+  '#################',
+  '#######~~~~######',
+  '#################',
+  '#################',
+]],
+  storeys: [[
+  'P..............G$',
+  '@@@@.@@@@@@@.@@@@',
+  '$.......G.......H',
+  '@@@@@@.@@@@@.@@@@',
+  '........$........',
+  '@.@@@@@@@@@@@@@.@',
+  '....G.....H.....$',
+  '@@@@@@.@@@@@@@@@@',
+  '$...............$',
+  '@@@@@@@@@@.@@@@@@',
+  'H.....G..........',
+], [
+  '.$.....@.......$.',
+  '.......@.........',
+  '.....$...$.......',
+  '.......@....G....',
+  '..@@@..@..@@@....',
+  '..--%--..........',
+  '...........@.....',
+  '.G.......@.......',
+  '.......$...$...G.',
+  '.........@.......',
+  '$.......S.......$',
+]] },
+
+{ name: 'DIG DOWN', tag: 'You start at the top. The only way down is through the floor.', theme: 'frost',
+  slabs: [null, [
+  '#############',
+  '#############',
+  '#############',
+  '#############',
+  '#############',
+  '#############',
+  '#############',
+  '#############',
+  '#############',
+  '#############',
+  '#############',
+  '#############',
+  '#############',
+], [
+  '#############',
+  '#############',
+  '#############',
+  '#############',
+  '#############',
+  '#############',
+  '#############',
+  '#############',
+  '#############',
+  '#############',
+  '#############',
+  '#############',
+  '#############',
+]],
+  storeys: [[
+  '.............',
+  '.$.....G...$.',
+  '.............',
+  '...@.....@...',
+  '.............',
+  '..$...@...$..',
+  '.............',
+  '...@.....@...',
+  '.............',
+  '.$....G....$.',
+  '.............',
+  '.............',
+  '............H',
+], [
+  '$...........$',
+  '.............',
+  '....G........',
+  '..@@@@@@@@@..',
+  '..@.......@..',
+  '..@..$.$..@..',
+  '..@.......@..',
+  '..@...$...@..',
+  '..@.......@..',
+  '..@@@@@@@@@..',
+  '.........G...',
+  '............@',
+  '$..........@H',
+], [
+  'P.....@......',
+  '......@...G..',
+  '..$...@......',
+  '......@......',
+  '.......@@@...',
+  '.............',
+  '.$....S.....$',
+  '.............',
+  '..@@@........',
+  '.............',
+  '.....$.......',
+  '..........G..',
+  '.............',
+]] },
+
+{ name: 'THE GAUNTLET', tag: 'Pits, false floors and a crowd of wardens. Good luck.', theme: 'crimson',
+  slabs: [null, [
+  '#############',
+  '#############',
+  '##.........##',
+  '##.........##',
+  '##.........##',
+  '#############',
+  '###~~~~~~~###',
+  '#############',
+  '####.....####',
+  '####.....####',
+  '#############',
+  '#############',
+  '#############',
+], [
+  '#############',
+  '#####...#####',
+  '#####...#####',
+  '#############',
+  '#~~#######~~#',
+  '#############',
+  '#############',
+  '#############',
+  '###.......###',
+  '#############',
+  '#############',
+  '#############',
+  '#############',
+]],
+  storeys: [[
+  'P....@...@...',
+  '.....@.$.@..$',
+  '..........G..',
+  '.....$...$...',
+  '@@.........@@',
+  '.......G.....',
+  'H...@@@@@...H',
+  '....@.$.@....',
+  '....@...@....',
+  '.$.......G...',
+  '...@.....@...',
+  '.............',
+  '$.....H.....$',
+], [
+  '$...........$',
+  '.............',
+  '..---------..',
+  '......%......',
+  '..---------..',
+  '.G...........',
+  '...$.....$...',
+  '.............',
+  '....-----....',
+  '....--%--....',
+  '..G.......G..',
+  '.............',
+  '.H.........H.',
+], [
+  '$.....G.....$',
+  '.....-%-.....',
+  '.....---.....',
+  '.............',
+  '.$........$..',
+  '.............',
+  '...@.....@...',
+  '.....S.......',
+  '...-------...',
+  '......G......',
+  '...G.....G...',
+  '.............',
+  '$...........$',
+]] },
+];
+// LEVELS-END
 
 // ============================================================ CONSTANTS
-const W = 15, D = 15, H = 12;
-const EMPTY = 0, BRICK = 1, STONE = 2, LADDER = 3, ROPE = 4, HIDDEN = 5;
+let W = 15, D = 15, H = 12, NS = 3, WIN_Y = 10.95, LV = 0;
+const EMPTY = 0, BRICK = 1, STONE = 2, LADDER = 3, ROPE = 4, HIDDEN = 5, TRAP = 6;
 const R = 0.24, PH = 0.9, EYE = 0.74;
 const WALK = 3.3, CLIMB = 2.7, FALL = 6;
 const DIG_T = 0.35, OPEN_T = 5.2, CLOSE_T = 0.5, TRAP_T = 4;
-const WIN_Y = 10.95;
 // --- guard rules
 const G_PATROL = 1.25, G_SEARCH = 1.6, G_CHASE = 2.05, G_CLIMB = 1.45, G_FALL = 5;
 const VIEW_FOV = 100 * Math.PI / 180;   // cone width
@@ -175,7 +471,7 @@ const ALERT_T = 0.75, LOSE_T = 3, LOOK_T = 2.4;
 const COL = { patrol: 0xffa640, alert: 0xfff060, chase: 0xff2a2a, search: 0xb98cff, trapped: 0x5a78ff };
 
 const I = (x, y, z) => x + W * (z + D * y);
-const storeyOf = y => Math.max(0, Math.min(2, Math.floor((y - 1) / 3 + 1e-6)));
+const storeyOf = y => Math.max(0, Math.min(NS - 1, Math.floor((y - 1) / 3 + 1e-6)));
 
 // seeded random so textures are stable between colour and bump passes
 function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -190,7 +486,7 @@ renderer.toneMappingExposure = 1.05;
 const scene = new THREE.Scene();
 const FOGC = new THREE.Color(0x120c1e);
 scene.fog = new THREE.FogExp2(FOGC, 0.055);
-scene.background = FOGC;
+scene.background = scene.fog.color;
 const camera = new THREE.PerspectiveCamera(74, 1, 0.03, 120);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
@@ -253,7 +549,7 @@ window.addEventListener('resize', resize);
 resize();
 
 // ============================================================ LIGHTS & SKY
-scene.add(new THREE.HemisphereLight(0x7a6cc8, 0x2a1a10, 0.42));
+const hemi = new THREE.HemisphereLight(0x7a6cc8, 0x2a1a10, 0.42); scene.add(hemi);
 scene.add(new THREE.AmbientLight(0x30243f, 0.35));
 const moon = new THREE.DirectionalLight(0xa8b8ff, 0.55);
 moon.position.set(-8, 25, -6); scene.add(moon);
@@ -273,6 +569,7 @@ const flameTex = glowTex('rgba(255,250,220,1)', 'rgba(255,140,40,.55)');
 const softTex = glowTex('rgba(255,255,255,1)', 'rgba(255,255,255,.25)');
 
 // sky dome + moon + stars
+let skyMesh = null;
 (() => {
   const sky = new THREE.Mesh(new THREE.SphereGeometry(70, 32, 16), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
@@ -281,7 +578,7 @@ const softTex = glowTex('rgba(255,255,255,1)', 'rgba(255,255,255,.25)');
       vec3 c=mix(vec3(0.20,0.09,0.22), vec3(0.03,0.03,0.10), pow(h,0.55));
       c+=vec3(0.25,0.08,0.12)*pow(1.0-h,6.0); gl_FragColor=vec4(c,1.0); }`,
   }));
-  sky.position.set(7.5, 0, 7.5); sky.renderOrder = -10; scene.add(sky);
+  sky.renderOrder = -10; scene.add(sky); skyMesh = sky;
   const n = 700, pos = new Float32Array(n * 3);
   const r = rng(7);
   for (let i = 0; i < n; i++) {
@@ -508,7 +805,7 @@ function updateChips(dt) {
 // floating dust
 const dust = (() => {
   const n = 420, pos = new Float32Array(n * 3), r = rng(91);
-  for (let i = 0; i < n; i++) { pos[i * 3] = 1 + r() * 13; pos[i * 3 + 1] = 2 + r() * 9; pos[i * 3 + 2] = 1 + r() * 13; }
+  for (let i = 0; i < n; i++) { pos[i * 3] = r(); pos[i * 3 + 1] = r(); pos[i * 3 + 2] = r(); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   const p = new THREE.Points(g, new THREE.PointsMaterial({ size: 0.035, color: 0xffd6a0, map: softTex, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
   p.frustumCulled = false; scene.add(p); return p;
@@ -559,23 +856,28 @@ const trappedAt = (x, y, z) => guards.some(g => g.state === 'trapped' && g.c[0] 
 const goldAt = (x, y, z) => golds.find(g => g.state === 'ground' && g.x === x && g.y === y && g.z === z);
 
 function parseLevel() {
+  const L = LEVELS[LV];
+  NS = L.storeys.length;
+  const d = L.storeys[0].length, w = L.storeys[0][0].length;
+  W = w + 2; D = d + 2; H = 3 * NS + 3; WIN_Y = 3 * NS + 2 - 0.05;
+  prevXZ = new Int32Array(W * D); qXZ = new Int32Array(W * D);
   grid = new Uint8Array(W * H * D);
   const info = { golds: [], guards: [], start: [1, 2, 1], hidden: [] };
   for (let x = 0; x < W; x++) for (let z = 0; z < D; z++) {
     grid[I(x, 0, z)] = STONE;
-    if (x === 0 || z === 0 || x === W - 1 || z === D - 1) for (let y = 1; y <= 9; y++) grid[I(x, y, z)] = STONE;
+    if (x === 0 || z === 0 || x === W - 1 || z === D - 1) for (let y = 1; y <= 3 * NS; y++) grid[I(x, y, z)] = STONE;
   }
-  for (let s = 0; s < 3; s++) for (let r = 0; r < 13; r++) for (let c = 0; c < 13; c++) {
-    const ch = s === 0 ? '#' : SLABS[s][r][c];
-    grid[I(c + 1, 1 + 3 * s, r + 1)] = ch === '#' ? BRICK : ch === '@' ? STONE : EMPTY;
+  for (let s = 0; s < NS; s++) for (let r = 0; r < d; r++) for (let c = 0; c < w; c++) {
+    const ch = s === 0 ? '#' : L.slabs[s][r][c];
+    grid[I(c + 1, 1 + 3 * s, r + 1)] = ch === '#' ? BRICK : ch === '@' ? STONE : ch === '~' ? TRAP : EMPTY;
   }
-  for (let s = 0; s < 3; s++) {
+  for (let s = 0; s < NS; s++) {
     const fy = 2 + 3 * s;
-    for (let r = 0; r < 13; r++) for (let c = 0; c < 13; c++) {
-      const ch = STOREYS[s][r][c], x = c + 1, z = r + 1;
+    for (let r = 0; r < d; r++) for (let c = 0; c < w; c++) {
+      const ch = L.storeys[s][r][c], x = c + 1, z = r + 1;
       switch (ch) {
         case '@': grid[I(x, fy, z)] = STONE; grid[I(x, fy + 1, z)] = STONE; break;
-        case 'H': grid[I(x, fy, z)] = LADDER; grid[I(x, fy + 1, z)] = LADDER; if (s < 2) grid[I(x, fy + 2, z)] = LADDER; break;
+        case 'H': grid[I(x, fy, z)] = LADDER; grid[I(x, fy + 1, z)] = LADDER; if (s < NS - 1) grid[I(x, fy + 2, z)] = LADDER; break;
         case '-': grid[I(x, fy, z)] = ROPE; break;
         case '%': grid[I(x, fy, z)] = ROPE; info.golds.push([x, fy, z]); break;
         case '$': info.golds.push([x, fy, z]); break;
@@ -605,26 +907,36 @@ function ropeBoxes(x, y, z, out) {
 }
 function buildTorches() {
   torches = [];
-  const cands = [[4, 1, 0, -1], [10, 1, 0, -1], [4, 13, 0, 1], [10, 13, 0, 1], [1, 4, -1, 0], [1, 10, -1, 0], [13, 4, 1, 0], [13, 10, 1, 0]];
+  const cands = [];
+  for (let x = 3; x < W - 2; x += 5) cands.push([x, 1, 0, -1], [x, D - 2, 0, 1]);
+  for (let z = 3; z < D - 2; z += 5) cands.push([1, z, -1, 0], [W - 2, z, 1, 0]);
   let li = 0;
-  for (let s = 0; s < 3; s++) {
+  const perFloor = Math.max(1, Math.floor(torchLights.length / NS));
+  for (let s = 0; s < NS; s++) {
     const fy = 2 + 3 * s, spots = [];
     for (const [x, z, wx, wz] of cands) if (cellT(x, fy + 1, z) === EMPTY && cellT(x + wx, fy + 1, z + wz) === STONE) spots.push([x, z, wx, wz]);
     spots.forEach(([x, z, wx, wz], k) => {
       const px = x + 0.5 + wx * 0.42, pz = z + 0.5 + wz * 0.42, py = fy + 1.25;
       const grp = new THREE.Group(); grp.position.set(px, py, pz);
       const br = new THREE.Mesh(mergeBoxes([[0.05, 0.22, 0.05, 0, -0.12, 0], [0.1, 0.04, 0.1, 0, 0, 0]]), ironMat); grp.add(br);
-      const fl = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameTex, color: new THREE.Color(1.8, 1.0, 0.45), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false }));
+      const fl = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameTex, color: new THREE.Color(...THEMES[LEVELS[LV].theme].flame), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false }));
       fl.position.y = 0.12; fl.scale.set(0.32, 0.45, 1); grp.add(fl);
       const core = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex, color: new THREE.Color(3, 2.4, 1.2), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false }));
       core.position.y = 0.08; core.scale.set(0.1, 0.14, 1); grp.add(core);
       levelGroup.add(grp);
       let light = null;
-      if ((k === 0 || k === spots.length - 1) && li < torchLights.length) { light = torchLights[li++]; light.position.set(px - wx * 0.25, py + 0.1, pz - wz * 0.25); }
+      if ((k === 0 || (perFloor > 1 && k === spots.length - 1) || (perFloor > 2 && k === (spots.length >> 1))) && li < torchLights.length) { light = torchLights[li++]; light.position.set(px - wx * 0.25, py + 0.1, pz - wz * 0.25); }
       torches.push({ fl, light, ph: Math.random() * 10, x: px, y: py, z: pz });
     });
   }
   for (; li < torchLights.length; li++) torchLights[li].intensity = 0;
+}
+
+function applyTheme(t) {
+  brickSide.color.setRGB(...t.brick); brickTop.color.setRGB(...t.brick);
+  stoneSide.color.setRGB(...t.stone); stoneTop.color.setRGB(0.72 * t.stone[0], 0.69 * t.stone[1], 0.78 * t.stone[2]);
+  scene.fog.color.setHex(t.fog); hemi.color.setHex(t.hemi);
+  torchLights.forEach(l => l.color.setHex(t.torch));
 }
 
 function buildLevel() {
@@ -632,7 +944,7 @@ function buildLevel() {
   levelGroup = new THREE.Group(); scene.add(levelGroup);
   holes.clear(); brickId = new Map();
   const info = parseLevel();
-  const bricks = [], stones = [];
+  const bricks = [], stones = [], traps = [];
   const exposed = (x, y, z) => [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].some(([a, b, c]) => {
     const nx = x + a, ny = y + b, nz = z + c;
     if (nx < 0 || nx >= W || nz < 0 || nz >= D || ny < 0) return false;
@@ -640,7 +952,7 @@ function buildLevel() {
   });
   for (let y = 0; y < H; y++) for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
     const t = grid[I(x, y, z)];
-    if (t === BRICK) bricks.push([x, y, z]); else if (t === STONE && exposed(x, y, z)) stones.push([x, y, z]);
+    if (t === BRICK) bricks.push([x, y, z]); else if (t === TRAP) traps.push([x, y, z]); else if (t === STONE && exposed(x, y, z)) stones.push([x, y, z]);
   }
   brickIM = new THREE.InstancedMesh(boxGeo, brickMats, bricks.length); brickIM.frustumCulled = false;
   bricks.forEach((b, i) => { brickId.set(I(b[0], b[1], b[2]), i); setInst(brickIM, i, b[0], b[1], b[2], 1); });
@@ -648,6 +960,16 @@ function buildLevel() {
   const stoneIM = new THREE.InstancedMesh(boxGeo, stoneMats, stones.length); stoneIM.frustumCulled = false;
   stones.forEach((b, i) => setInst(stoneIM, i, b[0], b[1], b[2], 1));
   levelGroup.add(stoneIM);
+  if (traps.length) {
+    const trapIM = new THREE.InstancedMesh(boxGeo, brickMats, traps.length); trapIM.frustumCulled = false;
+    traps.forEach((b, i) => setInst(trapIM, i, b[0], b[1], b[2], 1));
+    levelGroup.add(trapIM);
+  }
+  applyTheme(THEMES[LEVELS[LV].theme]);
+  skyMesh.position.set(W / 2, 0, D / 2);
+  dust.position.set(1, 2, 1); dust.scale.set(W - 2, 3 * NS - 1, D - 2);
+  floorsEl.innerHTML = Array.from({ length: NS }, (_, i) => `<span>F${i + 1}</span>`).join('');
+  floorEls = [...floorsEl.children];
   const lb = [], rb = [];
   for (let y = 0; y < H; y++) for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
     const t = grid[I(x, y, z)];
@@ -675,7 +997,7 @@ function buildLevel() {
   });
   hidden = info.hidden; exitOpen = false; beacon = null;
   const [sx, sy, sz] = info.start;
-  Object.assign(P, { x: sx + 0.5, y: sy, z: sz + 0.5, yaw: -2.36, pitch: -0.05, falling: false, digCool: 0, swing: 0, land: 0 });
+  Object.assign(P, { x: sx + 0.5, y: sy, z: sz + 0.5, yaw: Math.atan2(-(W / 2 - sx - 0.5), -(D / 2 - sz - 0.5)), pitch: -0.05, falling: false, digCool: 0, swing: 0, land: 0 });
   startDelay = 1.5;
   boost = 1 + 0.1 * (round - 1);
 }
@@ -782,7 +1104,7 @@ const INFO = `<div class="cols">
     <tr><td><kbd>Click</kbd> / <kbd>E</kbd></td><td>Dig the brick one step ahead, at your feet</td></tr>
     <tr><td><kbd>Space</kbd></td><td>Climb up a ladder</td></tr>
     <tr><td><kbd>Shift</kbd> / <kbd>C</kbd></td><td>Climb down / let go of a rope</td></tr>
-    <tr><td><kbd>R</kbd></td><td>Restart round (costs a life)</td></tr></table></div>
+    <tr><td><kbd>R</kbd></td><td>Restart level (costs a life)</td></tr></table></div>
   <div class="card"><h3>HOW GUARDS BEHAVE</h3><ul class="rules">
     <li style="--c:${hex(COL.patrol)}">Each guard <b>patrols its own floor</b>, walking straight and turning at walls. Guards never use ladders.</li>
     <li style="--c:${hex(COL.patrol)}">They only see <b>ahead</b>: the light cone on the floor is what they can see. Walls and pillars block it.</li>
@@ -791,19 +1113,28 @@ const INFO = `<div class="cols">
     <li style="--c:${hex(COL.search)}">A guard that loses you <b>checks the last place it saw you</b>, looks around, then goes back to patrolling.</li>
     <li style="--c:${hex(COL.trapped)}">Dig a hole in a guard's path to <b>trap it</b>. If the hole refills while it's inside, it's buried.</li>
   </ul></div></div>`;
-function showOverlay(title, sub, go) {
-  panel.innerHTML = `<h1>${title}</h1>${sub}${INFO}<div class="go">${go}</div>`;
+function levelButtons() {
+  return '<div class="levels">' + LEVELS.map((L, i) => i < unlocked
+    ? `<button class="lvl${i === LV ? ' cur' : ''}" data-lvl="${i}"><b>${i + 1}. ${L.name}</b><span>${L.storeys.length} floors · ${L.storeys.reduce((n, m) => n + m.join('').replace(/[^$%]/g, '').length, 0)} gold</span></button>`
+    : `<button class="lvl locked" disabled><b>${i + 1}. ???</b><span>Clear level ${i} to unlock</span></button>`).join('') + '</div>';
+}
+function showOverlay(title, sub, go, picker) {
+  panel.innerHTML = `<h1>${title}</h1>${sub}${picker ? levelButtons() : ''}${INFO}<div class="go">${go}</div>`;
   overlay.style.display = 'flex';
 }
 function pause() {
   state = 'paused'; for (const k in keys) keys[k] = false;
-  showOverlay('PAUSED', `<div class="stat">Gold ${collected}/${total} · Score ${score}</div>`, 'RESUME');
+  showOverlay('PAUSED', `<div class="stat">${LEVELS[LV].name} · Gold ${collected}/${total} · Score ${score}</div>`, 'RESUME', true);
 }
-overlay.addEventListener('click', () => {
+overlay.addEventListener('click', e => {
   initAudio();
-  if (state === 'title' || state === 'gameover') {
-    if (state === 'gameover') { score = 0; lives = 3; round = 1; buildLevel(); }
-    state = 'play'; showMsg('COLLECT ALL THE GOLD<small>STAY OUT OF THE LIGHT CONES</small>', 3);
+  const pick = e.target.closest && e.target.closest('[data-lvl]');
+  if (e.target.closest && e.target.closest('.lvl.locked')) return;
+  if (state === 'title' || state === 'gameover' || pick) {
+    if (state === 'gameover') { score = 0; lives = 3; }
+    if (pick) { LV = +pick.dataset.lvl; lives = 3; score = 0; round = 1; }
+    if (state !== 'paused' || pick) buildLevel();
+    state = 'play'; levelIntro();
   } else if (state === 'paused') state = 'play';
   overlay.style.display = 'none';
   requestLock();
@@ -867,7 +1198,7 @@ function updatePlayer(dt) {
   if (P.falling) {
     const prev = P.y; let ny = prev - FALL * dt;
     centerPlayer(dt);
-    for (let k = Math.floor(prev - 1e-6); k >= Math.ceil(ny); k--) {
+    for (let k = Math.ceil(prev - 1e-7) - 1; k >= Math.ceil(ny - 1e-7); k--) {
       if (supportUnder(cx, k, cz) || ladder(cx, k, cz) || rope(cx, k, cz)) { ny = k; P.falling = false; P.land = Math.min(0.18, (P.fallFrom - k) * 0.05); sfx.step(); break; }
     }
     P.y = ny; return;
@@ -911,7 +1242,7 @@ function guardSupported(x, y, z) { return ladder(x, y, z) || rope(x, y, z) || so
 function walkable(x, y, z) { if (staticSolid(x, y, z)) return false; return ladder(x, y, z) || rope(x, y, z) || staticSolid(x, y - 1, z) || ladder(x, y - 1, z); }
 const sameCell = (a, b) => a && b && a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 const occupied = (c, self) => guards.some(g => g !== self && g.state !== 'dead' && (sameCell(g.c, c) || sameCell(g.t, c)));
-const prevXZ = new Int32Array(W * D), qXZ = new Int32Array(W * D);
+let prevXZ = new Int32Array(W * D), qXZ = new Int32Array(W * D);
 // breadth-first search on the guard's own floor only; returns first step toward (tx,tz), or null if already there / unreachable
 function floorStep(g, tx, tz) {
   const y = g.c[1], s = g.c[0] + W * g.c[2];
@@ -1088,18 +1419,23 @@ function checkGuardHits() {
 }
 let state = 'title', flowT = 0;
 function die(reason) { if (state !== 'play') return; state = 'dying'; flowT = 1.9; showMsg(reason, 1.9); sfx.die(); }
+const unlocked = LEVELS.length;   // every level is selectable from the title screen
+function unlock() {}
+function levelIntro() { const L = LEVELS[LV]; showMsg(`LEVEL ${LV + 1} · ${L.name}<small>${L.tag}</small>`, 3.2); }
 function win() {
   if (state !== 'play') return;
   state = 'won'; flowT = 3.2; score += 1500;
-  showMsg(`ESCAPED!<small>+1500 · NEXT ROUND: GUARDS SEE FARTHER AND RUN FASTER</small>`, 3.2); sfx.win(); flash = 1;
+  const lastLv = LV === LEVELS.length - 1;
+  showMsg(`ESCAPED!<small>+1500 · ${lastLv ? 'ALL LEVELS CLEARED! NEXT LAP: GUARDS SEE FARTHER AND RUN FASTER' : 'NEXT: ' + LEVELS[LV + 1].name}</small>`, 3.2); sfx.win(); flash = 1;
+  unlock(LV + 2);
 }
 function updateFlow(dt) {
   flowT -= dt; if (flowT > 0) return;
   if (state === 'dying') {
     lives--;
-    if (lives <= 0) { state = 'gameover'; if (document.exitPointerLock) document.exitPointerLock(); showOverlay('GAME OVER', `<div class="tag">Final score ${score} · Round ${round}</div>`, 'PLAY AGAIN'); }
+    if (lives <= 0) { state = 'gameover'; if (document.exitPointerLock) document.exitPointerLock(); showOverlay('GAME OVER', `<div class="tag">Final score ${score} · Level ${LV + 1}: ${LEVELS[LV].name}</div>`, 'TRY AGAIN'); }
     else { buildLevel(); state = 'play'; }
-  } else if (state === 'won') { round++; buildLevel(); state = 'play'; showMsg(`ROUND ${round}`, 2); }
+  } else if (state === 'won') { LV++; if (LV >= LEVELS.length) { LV = 0; round++; } buildLevel(); state = 'play'; levelIntro(); }
 }
 
 // ============================================================ VISUALS
@@ -1172,7 +1508,7 @@ function updateVisuals(dt, now) {
   lantern.intensity = 1.6 + Math.sin(now * 0.017) * 0.06 + Math.random() * 0.04;
   // dust drift
   const dp = dust.geometry.attributes.position.array;
-  for (let i = 0; i < dp.length; i += 3) { dp[i + 1] += Math.sin(now * 0.0004 + i) * 0.0015; dp[i] += Math.cos(now * 0.0003 + i * 0.7) * 0.001; }
+  for (let i = 0; i < dp.length; i += 3) { dp[i + 1] += Math.sin(now * 0.0004 + i) * 0.00018; dp[i] += Math.cos(now * 0.0003 + i * 0.7) * 0.0001; }
   dust.geometry.attributes.position.needsUpdate = true;
 
   // camera
@@ -1195,11 +1531,13 @@ function updateVisuals(dt, now) {
 
 // ============================================================ MINIMAP & HUD
 const mapC = document.getElementById('map'), mg = mapC.getContext('2d');
-const floorEls = [...document.querySelectorAll('#floors span')];
+const floorsEl = document.getElementById('floors');
+let floorEls = [];
 const $ = id => document.getElementById(id);
-const hs = $('hs'), hr = $('hr'), hg = $('hg'), ht = $('ht'), gfill = $('gfill'), livesEl = $('lives'), stealthEl = $('stealth');
+const hs = $('hs'), hr = $('hr'), hn = $('hn'), hg = $('hg'), ht = $('ht'), gfill = $('gfill'), livesEl = $('lives'), stealthEl = $('stealth');
 function drawMap(now) {
-  const S = 22, s = storeyOf(P.y), fy = 2 + 3 * s;
+  const S = Math.floor(330 / Math.max(W, D)), s = storeyOf(P.y), fy = 2 + 3 * s;
+  const ox = (330 - W * S) / 2, oz = (330 - D * S) / 2, X = v => ox + v * S, Z = v => oz + v * S;
   mg.fillStyle = '#05030a'; mg.fillRect(0, 0, 330, 330);
   for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
     const t = cellT(x, fy, z), b = cellT(x, fy - 1, z);
@@ -1207,36 +1545,37 @@ function drawMap(now) {
     if (t === STONE) col = '#4a4660';
     else if (t === LADDER) col = '#8a5a2c';
     else if (b === BRICK) col = holeOpen(x, fy - 1, z) ? '#0a0604' : '#4a2016';
+    else if (b === TRAP) col = '#4a2016';
     else if (b === STONE) col = '#2e2b3c';
     else if (b === LADDER) col = '#5a3a1c';
     else col = '#000';
-    mg.fillStyle = col; mg.fillRect(x * S + 1, z * S + 1, S - 2, S - 2);
-    if (t === LADDER) { mg.fillStyle = '#d9a060'; for (const o of [5, 10, 15]) mg.fillRect(x * S + 4, z * S + o, S - 8, 2); }
-    if (t === ROPE) { mg.fillStyle = '#e0cf9c'; mg.fillRect(x * S, z * S + 10, S, 2); }
+    mg.fillStyle = col; mg.fillRect(X(x) + 1, Z(z) + 1, S - 2, S - 2);
+    if (t === LADDER) { mg.fillStyle = '#d9a060'; for (const o of [0.25, 0.5, 0.75]) mg.fillRect(X(x) + S * 0.2, Z(z) + S * o - 1, S * 0.6, 2); }
+    if (t === ROPE) { mg.fillStyle = '#e0cf9c'; mg.fillRect(X(x), Z(z) + S / 2 - 1, S, 2); }
   }
   for (const g of guards) {
     if (g.state === 'dead' || storeyOf(Math.round(g.p.y)) !== s || g.state === 'trapped') continue;
     const c = COL[g.state] || COL.patrol, r = g.state === 'chase' ? 2.2 * S : (VIEW_RANGE + (round - 1) * 0.5) * S;
     const a = -g.face + Math.PI / 2;
     mg.fillStyle = `rgba(${c >> 16},${c >> 8 & 255},${c & 255},.16)`;
-    mg.beginPath(); mg.moveTo(g.p.x * S, g.p.z * S); mg.arc(g.p.x * S, g.p.z * S, r, a - VIEW_FOV / 2, a + VIEW_FOV / 2); mg.closePath(); mg.fill();
+    mg.beginPath(); mg.moveTo(X(g.p.x), Z(g.p.z)); mg.arc(X(g.p.x), Z(g.p.z), r, a - VIEW_FOV / 2, a + VIEW_FOV / 2); mg.closePath(); mg.fill();
   }
   for (const gd of golds) {
     if (gd.state !== 'ground' || storeyOf(gd.y) !== s) continue;
     mg.fillStyle = '#ffc64a'; mg.shadowColor = '#ffc64a'; mg.shadowBlur = 8;
-    mg.fillRect(gd.x * S + 6, gd.z * S + 8, S - 12, S - 16); mg.shadowBlur = 0;
+    mg.fillRect(X(gd.x) + S * 0.27, Z(gd.z) + S * 0.36, S * 0.46, S * 0.28); mg.shadowBlur = 0;
   }
   if (exitOpen) {
     const [x, , z] = hidden[0];
-    mg.strokeStyle = `rgba(255,230,120,${0.6 + Math.sin(now * 0.01) * 0.4})`; mg.lineWidth = 3; mg.strokeRect(x * S + 2, z * S + 2, S - 4, S - 4);
+    mg.strokeStyle = `rgba(255,230,120,${0.6 + Math.sin(now * 0.01) * 0.4})`; mg.lineWidth = 3; mg.strokeRect(X(x) + 2, Z(z) + 2, S - 4, S - 4);
   }
   for (const g of guards) {
     if (g.state === 'dead') continue;
     const same = storeyOf(Math.round(g.p.y)) === s, c = COL[g.state] || COL.patrol;
     mg.fillStyle = same ? '#' + c.toString(16).padStart(6, '0') : 'rgba(255,255,255,.18)';
-    mg.beginPath(); mg.arc(g.p.x * S, g.p.z * S, same ? 6 : 4, 0, 7); mg.fill();
+    mg.beginPath(); mg.arc(X(g.p.x), Z(g.p.z), same ? S * 0.28 : S * 0.18, 0, 7); mg.fill();
   }
-  mg.save(); mg.translate(P.x * S, P.z * S); mg.rotate(-P.yaw);
+  mg.save(); mg.translate(X(P.x), Z(P.z)); mg.rotate(-P.yaw); mg.scale(S / 22, S / 22);
   mg.fillStyle = '#8fe0a8'; mg.shadowColor = '#8fe0a8'; mg.shadowBlur = 8;
   mg.beginPath(); mg.moveTo(0, -11); mg.lineTo(8, 8); mg.lineTo(0, 3); mg.lineTo(-8, 8); mg.closePath(); mg.fill();
   mg.restore();
@@ -1246,9 +1585,9 @@ let lastHud = '';
 function updateHUD() {
   const anyChase = guards.some(g => g.state === 'chase'), anyAlert = guards.some(g => g.state === 'alert');
   const st = anyChase ? 'chased' : anyAlert ? 'noticed' : 'unseen';
-  const key = [score, round, collected, total, lives, st].join('|');
+  const key = [score, round, LV, collected, total, lives, st].join('|');
   if (key === lastHud) return; lastHud = key;
-  hs.textContent = score; hr.textContent = round; hg.textContent = collected; ht.textContent = total;
+  hs.textContent = score; hr.textContent = `${LV + 1}/${LEVELS.length}` + (round > 1 ? ` · LAP ${round}` : ''); hn.textContent = LEVELS[LV].name; hg.textContent = collected; ht.textContent = total;
   gfill.style.width = (total ? collected / total * 100 : 0) + '%';
   livesEl.innerHTML = [0, 1, 2].map(i => `<i class="${i < lives ? '' : 'lost'}"></i>`).join('');
   stealthEl.className = 'hud ' + st;
@@ -1279,13 +1618,13 @@ function frame(now) {
   }
 }
 
-buildLevel();
-showOverlay('LODESPRINTER 3D', '<div class="tag">Grab every gold bar, trap the wardens in the bricks, and climb out before they catch you.</div>', 'CLICK TO START');
+LV = 0; buildLevel();
+showOverlay('LODESPRINTER 3D', '<div class="tag">Grab every gold bar, trap the wardens in the bricks, and climb out before they catch you.</div>', 'CLICK TO START', true);
 requestAnimationFrame(frame);
 
 // test hook
 window.__game = {
-  P, holes, keys, tryDig, cellT, digTarget, canSee,
+  P, holes, keys, tryDig, cellT, digTarget, canSee, load(n) { LV = n; buildLevel(); }, get LV() { return LV; },
   get state() { return state; }, get guards() { return guards; }, get golds() { return golds; },
   sim(sec) { for (let t = 0; t < sec && state === 'play'; t += 1 / 60) { updateHoles(1 / 60); updatePlayer(1 / 60); if (state === 'play') updateGuards(1 / 60); if (state === 'play') checkGuardHits(); updateGold(1 / 60, 0); } },
 };

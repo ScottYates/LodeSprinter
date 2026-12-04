@@ -24,6 +24,36 @@ A first-person 3D take on the classic dig-and-dodge platformer. Collect every go
 - Stay out of sight for 3 seconds and the guard searches where it last saw you, then goes back to patrolling.
 - A guard that falls into a dug hole is trapped; if the hole refills first, it's buried and respawns later.
 
+## Levels
+
+| # | Level | Floors | Idea |
+|---|---|---|---|
+| 1 | The Cellar | 3 | The basics: ladders, ropes and digging traps |
+| 2 | The Well | 4 | Floors stacked around an open shaft, with ropes across it |
+| 3 | Crossfire Halls | 2 | Long corridors watched by guards; some floor bricks are false |
+| 4 | Dig Down | 3 | You start at the top and have to dig through the floors to reach the gold |
+| 5 | The Gauntlet | 3 | Pits, false floors and ten guards |
+
+Any level can be picked from the title or pause screen. After the last level the game loops, and guards see farther and run faster each lap.
+
+### Level format
+
+Levels live in the `LEVELS` array in `index.html`. Each one has a `storeys` list (one map per floor, bottom first) and a `slabs` list (the floor under each storey; `slabs[0]` is `null` because the ground floor is always solid brick).
+
+| Char | In a slab | In a storey |
+|---|---|---|
+| `#` | brick (diggable) | |
+| `@` | stone | stone pillar |
+| `.` | gap | empty |
+| `~` | false brick (you fall through) | |
+| `P` | | player start |
+| `G` | | guard |
+| `$` | | gold |
+| `H` | | ladder (continues through the slab above) |
+| `-` | | rope |
+| `%` | | rope with gold on it |
+| `S` | | hidden escape ladder; top floor only, appears when all gold is collected |
+
 ## Running locally
 
 It's a single `index.html` with no build step. Open it in a browser, or serve the folder:
