@@ -78,7 +78,7 @@ kbd{font-family:'Chakra Petch';font-weight:700;font-size:11px;padding:2px 6px;bo
 <div class="hud" id="cross"></div>
 <div class="hud" id="hint"></div>
 <div class="hud" id="msg"></div>
-<div class="hud" id="help">WASD move · mouse look · click/E dig down · right-click/Q tunnel · F ramp · Space climb · Shift/C down · R restart · Esc pause</div>
+<div class="hud" id="help">WASD move · mouse look · click/E dig what you aim at · Space climb · Shift/C down · R restart · Esc pause</div>
 <div id="overlay"><div id="panel"></div></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -1030,9 +1030,7 @@ window.addEventListener('keydown', e => {
   keys[e.code] = true;
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (state === 'play') {
-    if (e.code === 'KeyE') tryDig('down');
-    if (e.code === 'KeyQ') tryDig('side');
-    if (e.code === 'KeyF') tryDig('ramp');
+    if (e.code === 'KeyE' || e.code === 'KeyF') tryDig();
     if (e.code === 'KeyR') die('RESTARTING');
     if (e.code === 'Escape' && !locked) pause();
   }
@@ -1042,9 +1040,8 @@ window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; }
 function look(dx, dy) { P.yaw -= dx * 0.0023; P.pitch = Math.max(-1.45, Math.min(1.45, P.pitch - dy * 0.0023)); }
 canvas.addEventListener('mousedown', e => {
   if (state !== 'play') return;
-  if (e.button === 2) { tryDig('side'); return; }
-  if (e.button === 1) { e.preventDefault(); tryDig('ramp'); return; }
-  if (locked) { if (e.button === 0) tryDig('down'); return; }
+  if (e.button !== 0) { e.preventDefault(); tryDig(); return; }
+  if (locked) { tryDig(); return; }
   dragging = true; dragMoved = 0; lastMX = e.clientX; lastMY = e.clientY;
 });
 window.addEventListener('mousemove', e => {
@@ -1052,7 +1049,7 @@ window.addEventListener('mousemove', e => {
   if (locked) look(e.movementX || 0, e.movementY || 0);
   else if (dragging) { const dx = e.clientX - lastMX, dy = e.clientY - lastMY; lastMX = e.clientX; lastMY = e.clientY; dragMoved += Math.abs(dx) + Math.abs(dy); look(dx, dy); }
 });
-window.addEventListener('mouseup', () => { if (dragging && dragMoved < 5 && state === 'play') tryDig('down'); dragging = false; });
+window.addEventListener('mouseup', () => { if (dragging && dragMoved < 5 && state === 'play') tryDig(); dragging = false; });
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 canvas.addEventListener('auxclick', e => e.preventDefault());
 document.addEventListener('pointerlockchange', () => {
@@ -1111,9 +1108,7 @@ const INFO = `<div class="cols">
   <div class="card"><h3>CONTROLS</h3><table>
     <tr><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td><td>Move</td></tr>
     <tr><td><kbd>Mouse</kbd></td><td>Look</td></tr>
-    <tr><td><kbd>Click</kbd> / <kbd>E</kbd></td><td>Dig down: the brick one step ahead, below your feet</td></tr>
-    <tr><td><kbd>Right-click</kbd> / <kbd>Q</kbd></td><td>Tunnel: dig out the brick straight ahead</td></tr>
-    <tr><td><kbd>F</kbd> / <kbd>Middle-click</kbd></td><td>Ramp: carve the brick ahead into a slope you can walk up (climb out of holes)</td></tr>
+    <tr><td><kbd>Click</kbd> / <kbd>E</kbd></td><td>Dig the brick you're aiming at:<br>· <b>floor</b> next to you: dig down<br>· <b>wall</b> next to you, aim low: tunnel<br>· <b>wall</b>, aim high: carve a ramp up (climb out of holes)</td></tr>
     <tr><td><kbd>Space</kbd></td><td>Climb up a ladder</td></tr>
     <tr><td><kbd>Shift</kbd> / <kbd>C</kbd></td><td>Climb down / let go of a rope</td></tr>
     <tr><td><kbd>R</kbd></td><td>Restart level (costs a life)</td></tr></table></div>
@@ -1153,33 +1148,55 @@ overlay.addEventListener('click', e => {
 });
 
 // ============================================================ DIGGING
-function facingDir() {
-  const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw);
-  return Math.abs(fx) > Math.abs(fz) ? [Math.sign(fx), 0] : [0, Math.sign(fz)];
-}
 const guardIn = (x, y, z) => guards.some(g => g.state !== 'dead' && Math.floor(g.p.x) === x && Math.floor(g.p.z) === z && Math.abs(g.p.y - y) < 0.9);
-// kind: 'down' = brick one step ahead, below your feet; 'side' = brick straight ahead at your feet (tunnel);
-//       'ramp' = brick straight ahead at your feet carved into a slope up to the next level
-function digTarget(kind = 'down') {
-  if (P.falling || rampTop(P.x, P.y, P.z) !== null) return null;
+// Is this dig allowed?  'down' = a floor brick next to you, below your feet (trap / drop through);
+// 'side' = a brick next to you at foot level (tunnel); 'ramp' = same brick carved into a slope up one level.
+function digCheck(kind, tx, ty, tz, dx, dz) {
+  if (cellT(tx, ty, tz) !== BRICK || holes.has(I(tx, ty, tz))) return null;
   const cx = Math.floor(P.x), cz = Math.floor(P.z), cy = Math.floor(P.y + 1e-3);
-  const [dx, dz] = facingDir();
-  const tx = cx + dx, tz = cz + dz;
   if (kind === 'down') {
-    const ty = cy - 1;
-    if (cellT(tx, ty, tz) !== BRICK || holes.has(I(tx, ty, tz))) return null;
-    const above = cellT(tx, cy, tz);
+    const above = cellT(tx, ty + 1, tz);
     if (above !== EMPTY && above !== HIDDEN) return null;
-    if (goldAt(tx, cy, tz) || guardIn(tx, cy, tz)) return null;
-    return { x: tx, y: ty, z: tz, dx, dz, kind };
+    if (goldAt(tx, ty + 1, tz) || guardIn(tx, ty + 1, tz)) return null;
+  } else {
+    if (Math.abs(P.y - cy) > 0.03 || guardIn(tx, ty, tz)) return null;
+    if (kind === 'ramp') {
+      if (solid(tx, ty + 1, tz) || ladder(tx, ty + 1, tz)) return null;          // needs open space above to climb into
+      if (solid(cx, cy + 1, cz) && !ladder(cx, cy + 1, cz)) return null;
+    }
   }
-  if (Math.abs(P.y - cy) > 0.03) return null;                        // must be standing level
-  if (cellT(tx, cy, tz) !== BRICK || holes.has(I(tx, cy, tz)) || guardIn(tx, cy, tz)) return null;
-  if (kind === 'ramp') {
-    if (solid(tx, cy + 1, tz) || ladder(tx, cy + 1, tz)) return null;   // needs open space above to climb into
-    if (solid(cx, cy + 1, cz) && !ladder(cx, cy + 1, cz)) return null;
+  return { x: tx, y: ty, z: tz, dx, dz, kind };
+}
+// march a ray from the eye through the voxel grid; returns the first solid cell hit
+function aimRay(maxD) {
+  const cp = Math.cos(P.pitch), o = [P.x, P.y + EYE, P.z], d = [-Math.sin(P.yaw) * cp, Math.sin(P.pitch), -Math.cos(P.yaw) * cp];
+  const c = o.map(Math.floor), step = d.map(Math.sign);
+  const tMax = d.map((v, i) => v === 0 ? Infinity : (v > 0 ? c[i] + 1 - o[i] : o[i] - c[i]) / Math.abs(v));
+  const tDelta = d.map(v => v === 0 ? Infinity : 1 / Math.abs(v));
+  let t = 0, axis = -1;
+  for (let n = 0; n < 24; n++) {
+    if (axis >= 0 && solid(c[0], c[1], c[2])) return { x: c[0], y: c[1], z: c[2], axis, p: o.map((v, i) => v + d[i] * t) };
+    axis = tMax[0] < tMax[1] ? (tMax[0] < tMax[2] ? 0 : 2) : (tMax[1] < tMax[2] ? 1 : 2);
+    t = tMax[axis]; if (t > maxD) return null;
+    c[axis] += step[axis]; tMax[axis] += tDelta[axis];
   }
-  return { x: tx, y: cy, z: tz, dx, dz, kind };
+  return null;
+}
+// what the crosshair is on decides the dig:
+//   floor of a neighbouring cell -> dig down;  wall next to you, lower half -> tunnel;  upper half -> ramp (if there's room)
+function digTarget() {
+  if (state !== 'play' || P.falling || rampTop(P.x, P.y, P.z) !== null) return null;
+  const hit = aimRay(2.4);
+  if (!hit) return null;
+  const cx = Math.floor(P.x), cz = Math.floor(P.z), cy = Math.floor(P.y + 1e-3);
+  const dx = hit.x - cx, dz = hit.z - cz;
+  if (Math.abs(dx) > 1 || Math.abs(dz) > 1 || (!dx && !dz)) return null;
+  if (hit.y === cy - 1) return digCheck('down', hit.x, hit.y, hit.z, dx, dz);
+  if (hit.y === cy && (!dx || !dz)) {
+    if (hit.axis !== 1 && hit.p[1] - hit.y >= 0.5) { const r = digCheck('ramp', hit.x, hit.y, hit.z, dx, dz); if (r) return r; }
+    return digCheck('side', hit.x, hit.y, hit.z, dx, dz);
+  }
+  return null;
 }
 // wedge for ramps: low edge at local -x, rising to full height at +x
 const rampGeo = (() => {
@@ -1198,11 +1215,12 @@ const rampGeo = (() => {
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   return g;
 })();
-function tryDig(kind = 'down') {
+function tryDig() {
   if (state !== 'play' || P.digCool > 0) return;
   P.swing = 1;
-  const t = digTarget(kind);
+  const t = digTarget();
   if (!t) { P.digCool = 0.25; return; }
+  const kind = t.kind;
   const h = { x: t.x, y: t.y, z: t.z, dx: t.dx, dz: t.dz, kind, phase: 'dig', t: 0, mesh: null };
   if (kind === 'ramp') {
     h.mesh = new THREE.Mesh(rampGeo, brickTop);
@@ -1516,6 +1534,7 @@ function updateFlow(dt) {
 
 // ============================================================ VISUALS
 const hiBox = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.02, 1.02, 1.02)), new THREE.LineBasicMaterial({ color: new THREE.Color(0.6, 2, 0.9), transparent: true, toneMapped: false }));
+const DIG_COL = { down: 0x7dff9a, side: 0xffb040, ramp: 0x60e8ff };
 scene.add(hiBox);
 const hiBox2 = new THREE.LineSegments(hiBox.geometry, new THREE.LineBasicMaterial({ color: 0xffb040, transparent: true, toneMapped: false }));
 scene.add(hiBox2);
@@ -1574,12 +1593,20 @@ function updateVisuals(dt, now) {
     if (g.state === 'chase') alertLevel = Math.max(alertLevel, g.sees ? 1 : 0.5);
     else if (g.state === 'alert') alertLevel = Math.max(alertLevel, 0.4);
   }
-  const tgt = state === 'play' ? digTarget('down') : null, side = state === 'play' ? digTarget('side') : null, ramp = side && digTarget('ramp');
+  const tgt = digTarget();
   hiBox.visible = !!tgt;
-  if (tgt) { hiBox.position.set(tgt.x + 0.5, tgt.y + 0.5, tgt.z + 0.5); hiBox.material.opacity = 0.5 + Math.sin(now * 0.012) * 0.3; }
-  hiBox2.visible = !!side;
-  if (side) { hiBox2.position.set(side.x + 0.5, side.y + 0.5, side.z + 0.5); hiBox2.material.color.set(ramp ? 0x60e8ff : 0xffb040).multiplyScalar(1.8); hiBox2.material.opacity = 0.5 + Math.sin(now * 0.012) * 0.3; }
-  const hint = [tgt && '<b>CLICK/E</b> dig down', side && '<b>RIGHT-CLICK/Q</b> tunnel', ramp && '<b>F</b> ramp up'].filter(Boolean).join(' · ');
+  if (tgt) {
+    hiBox.position.set(tgt.x + 0.5, tgt.y + 0.5, tgt.z + 0.5); hiBox.material.opacity = 0.5 + Math.sin(now * 0.012) * 0.3;
+    hiBox.material.color.set(DIG_COL[tgt.kind]).multiplyScalar(1.8);
+  }
+  hiBox2.visible = false;
+  let hint = '';
+  if (tgt) {
+    const canRamp = tgt.kind !== 'down' && digCheck('ramp', tgt.x, tgt.y, tgt.z, tgt.dx, tgt.dz);
+    hint = tgt.kind === 'down' ? '<b>CLICK</b> dig down'
+      : tgt.kind === 'ramp' ? '<b>CLICK</b> carve a ramp up · aim lower to tunnel'
+      : '<b>CLICK</b> tunnel' + (canRamp ? ' · aim higher for a ramp' : '');
+  }
   if (hint !== hintEl._last) { hintEl.innerHTML = hint; hintEl._last = hint; }
   if (beacon) beacon.material.opacity = 0.16 + Math.sin(now * 0.004) * 0.06;
   for (const t of torches) {

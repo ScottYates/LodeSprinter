@@ -10,15 +10,21 @@ A first-person 3D take on the classic dig-and-dodge platformer. Collect every go
 |---|---|
 | W A S D / arrows | Move |
 | Mouse | Look (click to capture the pointer) |
-| Click / E | Dig down: the brick one step ahead, below your feet |
-| Right-click / Q | Tunnel: dig out the brick straight ahead of you |
-| F / middle-click | Ramp: carve the brick ahead into a slope you can walk up, e.g. to climb out of a hole |
+| Click / E | Dig the brick you're aiming at (see Digging) |
 | Space | Climb up a ladder |
 | Shift / C | Climb down / let go of a rope |
 | R | Restart the round (costs a life) |
 | Esc | Pause |
 
 ## Digging
+
+There's one dig button. What it does depends on where you aim:
+
+- **The floor next to you:** dig down. This makes a trap, or a hole to drop through to the floor below.
+- **A brick wall next to you, aimed low:** tunnel straight through it.
+- **A brick wall next to you, aimed high:** carve it into a ramp up to the next level, for example to climb out of a hole. If there's no room above, you tunnel instead.
+
+The targeted brick is outlined in green (dig down), orange (tunnel) or blue (ramp), and a hint under the crosshair says what a click will do.
 
 Dug bricks grow back after about 5 seconds. If you're inside a hole or tunnel when it refills, you're buried. On a ramp you're pushed out on top if you're at least halfway up, and buried if you're lower. Guards that walk over a hole, tunnel or ramp fall in and get trapped.
 
