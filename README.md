@@ -2,7 +2,7 @@
 
 A first-person 3D take on the classic dig-and-dodge platformer. Collect every gold bar, dig holes to trap the guards, then climb the escape ladder that appears on the top floor.
 
-**Play:** https://scottyates.github.io/lodesprinter/
+**Play:** https://scottyates.github.io/LodeSprinter/
 
 ## Controls
 
